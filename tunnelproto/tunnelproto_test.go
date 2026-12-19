@@ -184,6 +184,40 @@ func TestStreamReply(t *testing.T) {
 	}
 }
 
+func TestTunnelDialPort(t *testing.T) {
+	cases := []struct {
+		tun      Tunnel
+		tls      bool
+		wantPort int
+	}{
+		{Tunnel{Type: TunnelTCP, LocalPort: 22}, false, 22},
+		{Tunnel{Type: TunnelHTTPS, LocalPort: 8080}, false, 8080},
+		{Tunnel{Type: TunnelHTTPS, LocalScheme: SchemeHTTP, LocalPort: 0}, false, 80},
+		{Tunnel{Type: TunnelHTTPS, LocalScheme: SchemeHTTPS, LocalPort: 0}, true, 443},
+		{Tunnel{Type: TunnelHTTPS, LocalScheme: SchemeHTTPS, LocalPort: 8443}, true, 8443},
+		{Tunnel{Type: TunnelHTTPS, LocalScheme: SchemeAuto, LocalPort: 0, LocalHTTPSPort: 0}, false, 80},
+		{Tunnel{Type: TunnelHTTPS, LocalScheme: SchemeAuto, LocalPort: 0, LocalHTTPSPort: 0}, true, 443},
+		{Tunnel{Type: TunnelHTTPS, LocalScheme: SchemeAuto, LocalPort: 8080, LocalHTTPSPort: 8443}, false, 8080},
+		{Tunnel{Type: TunnelHTTPS, LocalScheme: SchemeAuto, LocalPort: 8080, LocalHTTPSPort: 8443}, true, 8443},
+	}
+	for _, tc := range cases {
+		if got := tc.tun.DialPort(tc.tls); got != tc.wantPort {
+			t.Fatalf("%+v tls=%v: got %d, want %d", tc.tun, tc.tls, got, tc.wantPort)
+		}
+	}
+}
+
+func TestStreamHeaderTLS(t *testing.T) {
+	var b bytes.Buffer
+	if err := WriteStreamHeader(&b, StreamHeader{TunnelID: "tun_1", Proto: "tcp", TLS: true, RemoteAddr: "1.2.3.4:5"}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := ReadStreamHeader(&b)
+	if err != nil || !h.TLS || h.TunnelID != "tun_1" {
+		t.Fatalf("got %+v, err=%v", h, err)
+	}
+}
+
 func TestDatagramRoundTrip(t *testing.T) {
 	var b bytes.Buffer
 	for _, p := range [][]byte{{}, []byte("hello"), bytes.Repeat([]byte{7}, MaxDatagram)} {

@@ -14,6 +14,7 @@ import (
 type StreamHeader struct {
 	TunnelID   string `json:"tunnelId"`
 	Proto      string `json:"proto"` // "tcp" (also used for HTTPS tunnels) or "udp"
+	TLS        bool   `json:"tls,omitempty"`
 	RemoteAddr string `json:"remoteAddr,omitempty"`
 }
 

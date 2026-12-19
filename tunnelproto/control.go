@@ -32,6 +32,14 @@ const (
 	TunnelTCPUDP = "tcpudp"
 )
 
+// Upstream schemes for Web (type = "https") tunnels.
+const (
+	SchemeHTTP  = "http"
+	SchemeHTTPS = "https"
+	// SchemeAuto follows the visitor's protocol: HTTP -> upstream HTTP, HTTPS -> upstream HTTPS.
+	SchemeAuto = "auto"
+)
+
 // maxControlMessage bounds one control message.
 const maxControlMessage = 1 << 20
 
@@ -71,17 +79,63 @@ type DirectEndpoint struct {
 
 // Tunnel is what a device needs to know about one of its tunnels.
 type Tunnel struct {
-	ID             string      `json:"id"`
-	Name           string      `json:"name"`
-	Type           string      `json:"type"`
-	PublicURL      string      `json:"publicUrl"`
-	LocalIP        string      `json:"localIp"`
-	LocalPort      int         `json:"localPort"`
-	Enabled        bool        `json:"enabled"`
-	PausedByClient bool        `json:"pausedByClient"`
-	ExpiresAt      *time.Time  `json:"expiresAt,omitempty"`
-	Permissions    Permissions `json:"permissions"`
-	Display        Display     `json:"display"`
+	ID                 string      `json:"id"`
+	Name               string      `json:"name"`
+	Type               string      `json:"type"`
+	PublicURL          string      `json:"publicUrl"`
+	LocalScheme        string      `json:"localScheme,omitempty"`
+	LocalIP            string      `json:"localIp"`
+	LocalPort          int         `json:"localPort"`
+	LocalHTTPSPort     int         `json:"localHttpsPort,omitempty"`
+	LocalPath          string      `json:"localPath,omitempty"`
+	LocalTLSSkipVerify bool        `json:"localTlsSkipVerify,omitempty"`
+	Enabled            bool        `json:"enabled"`
+	PausedByClient     bool        `json:"pausedByClient"`
+	ExpiresAt          *time.Time  `json:"expiresAt,omitempty"`
+	Permissions        Permissions `json:"permissions"`
+	Display            Display     `json:"display"`
+}
+
+// EffectiveLocalScheme returns the upstream scheme for Web tunnels (defaulting to http).
+func (t *Tunnel) EffectiveLocalScheme() string {
+	if t.Type != TunnelHTTPS {
+		return ""
+	}
+	if t.LocalScheme == "" {
+		return SchemeHTTP
+	}
+	return t.LocalScheme
+}
+
+// DialPort returns the upstream port the device should dial for a stream.
+// tls is true when the server intends to speak TLS over the stream (relevant for auto scheme).
+func (t *Tunnel) DialPort(tls bool) int {
+	if t.Type != TunnelHTTPS {
+		return t.LocalPort
+	}
+	switch t.EffectiveLocalScheme() {
+	case SchemeAuto:
+		if tls {
+			if t.LocalHTTPSPort > 0 {
+				return t.LocalHTTPSPort
+			}
+			return 443
+		}
+		if t.LocalPort > 0 {
+			return t.LocalPort
+		}
+		return 80
+	case SchemeHTTPS:
+		if t.LocalPort > 0 {
+			return t.LocalPort
+		}
+		return 443
+	default:
+		if t.LocalPort > 0 {
+			return t.LocalPort
+		}
+		return 80
+	}
 }
 
 // Active reports whether the device should accept data streams for this tunnel.
@@ -135,20 +189,27 @@ type Stats struct {
 
 // TunnelUpdate changes what the permissions allow; nil fields are left alone.
 type TunnelUpdate struct {
-	TunnelID       string  `json:"tunnelId"`
-	LocalIP        *string `json:"localIp,omitempty"`
-	LocalPort      *int    `json:"localPort,omitempty"`
-	PausedByClient *bool   `json:"pausedByClient,omitempty"`
+	TunnelID           string  `json:"tunnelId"`
+	LocalScheme        *string `json:"localScheme,omitempty"`
+	LocalIP            *string `json:"localIp,omitempty"`
+	LocalPort          *int    `json:"localPort,omitempty"`
+	LocalHTTPSPort     *int    `json:"localHttpsPort,omitempty"`
+	LocalPath          *string `json:"localPath,omitempty"`
+	LocalTLSSkipVerify *bool   `json:"localTlsSkipVerify,omitempty"`
+	PausedByClient     *bool   `json:"pausedByClient,omitempty"`
 }
 
 // TunnelRequest asks the administrator for a new tunnel.
 type TunnelRequest struct {
-	Type      string `json:"type"`
-	Subdomain string `json:"subdomain,omitempty"`
-	LocalIP   string `json:"localIp"`
-	LocalPort int    `json:"localPort"`
-	Duration  string `json:"duration,omitempty"`
-	Reason    string `json:"reason,omitempty"`
+	Type           string `json:"type"`
+	Subdomain      string `json:"subdomain,omitempty"`
+	LocalScheme    string `json:"localScheme,omitempty"`
+	LocalIP        string `json:"localIp"`
+	LocalPort      int    `json:"localPort"`
+	LocalHTTPSPort int    `json:"localHttpsPort,omitempty"`
+	LocalPath      string `json:"localPath,omitempty"`
+	Duration       string `json:"duration,omitempty"`
+	Reason         string `json:"reason,omitempty"`
 }
 
 // Result answers a request that carried an id.
